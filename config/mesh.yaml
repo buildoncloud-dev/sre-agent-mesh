@@ -1,0 +1,28 @@
+namespace: shop
+service: checkout-api
+prometheus_url: http://127.0.0.1:9090
+out_dir: out
+audit_log: out/audit.jsonl
+# false forces the deterministic path even if LLM_* env vars are present
+use_llm: true
+
+agents:
+  commander:
+    name: incident-commander
+    port: 8081
+  kubernetes:
+    name: kubernetes-specialist
+    port: 8082
+  metrics:
+    name: metrics-specialist
+    port: 8083
+
+mcp:
+  k8s:
+    name: k8s-readonly
+    port: 9101
+    url: http://127.0.0.1:9101/mcp
+  prometheus:
+    name: prometheus
+    port: 9102
+    url: http://127.0.0.1:9102/mcp

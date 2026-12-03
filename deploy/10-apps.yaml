@@ -1,0 +1,229 @@
+# The app under diagnosis, plus a constant low-rate load generator so the
+# latency histograms always have data. Faults are injected by patching these
+# objects, never by editing the images.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: checkout-config
+  namespace: shop
+data:
+  CHECKOUT_DB_URL: "postgresql://shop:shop@postgres.shop.svc.cluster.local:5432/checkout"
+  PAYMENTS_URL: "http://payments-api:8000"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payments-config
+  namespace: shop
+data:
+  # Re-read by payments-api on every request; patching this file is the
+  # slow-dependency fault and does not restart any pod.
+  config.json: '{"extra_latency_ms": 0}'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-api
+  namespace: shop
+  labels:
+    app: checkout-api
+spec:
+  # Recreate, not RollingUpdate: with one replica a rolling update would keep
+  # the old (healthy) pod serving while the new one crash loops, and the
+  # bad-config scenario would produce no user-visible outage at all.
+  strategy:
+    type: Recreate
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checkout-api
+  template:
+    metadata:
+      labels:
+        app: checkout-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: checkout-api
+          image: sre-mesh/checkout-api:poc
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: checkout-config
+          env:
+            # Overridden to 512 by the OOM fault injector.
+            - name: CHECKOUT_WORKER_MEMORY_MB
+              value: "0"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-api
+  namespace: shop
+spec:
+  selector:
+    app: checkout-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-api
+  namespace: shop
+  labels:
+    app: payments-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payments-api
+  template:
+    metadata:
+      labels:
+        app: payments-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: payments-api
+          image: sre-mesh/payments-api:poc
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          volumeMounts:
+            - name: config
+              mountPath: /etc/payments
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: payments-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments-api
+  namespace: shop
+spec:
+  selector:
+    app: payments-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loadgen
+  namespace: shop
+data:
+  load.py: |
+    import json, os, random, threading, time, urllib.request
+
+    TARGET = os.getenv("TARGET_URL", "http://checkout-api:8000/checkout")
+    RPS = float(os.getenv("RPS", "4"))
+    THREADS = int(os.getenv("THREADS", "2"))
+    gap = THREADS / RPS
+
+    def worker():
+        while True:
+            body = json.dumps({"cart": "c-%d" % random.randint(1, 99999)}).encode()
+            req = urllib.request.Request(
+                TARGET, data=body, method="POST",
+                headers={"Content-Type": "application/json"},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    resp.read()
+            except Exception:
+                pass
+            time.sleep(gap)
+
+    for _ in range(THREADS):
+        threading.Thread(target=worker, daemon=True).start()
+    while True:
+        time.sleep(3600)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  namespace: shop
+  labels:
+    app: loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: loadgen
+  template:
+    metadata:
+      labels:
+        app: loadgen
+    spec:
+      containers:
+        - name: loadgen
+          image: python:3.12-slim
+          command: ["python", "-u", "/app/load.py"]
+          env:
+            - name: RPS
+              value: "4"
+          volumeMounts:
+            - name: script
+              mountPath: /app
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+      volumes:
+        - name: script
+          configMap:
+            name: loadgen

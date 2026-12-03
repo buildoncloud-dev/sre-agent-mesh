@@ -1,0 +1,8 @@
+# Scripts must run under WSL2 bash; never check them out with CRLF.
+* text=auto eol=lf
+*.sh text eol=lf
+Makefile text eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary

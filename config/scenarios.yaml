@@ -1,0 +1,42 @@
+# Three injected scenarios. `expect.root_cause_key` is the ground truth the eval
+# harness scores against; `required_terms` must appear in the generated
+# postmortem (they are the load-bearing pieces of evidence, not prose).
+scenarios:
+  - id: bad-config
+    title: CrashLoopBackOff after an invalid database URL
+    fault:
+      kind: bad-config
+    alert:
+      name: CheckoutApiUnavailable
+      severity: critical
+      summary: "checkout-api has served zero successful requests for 3m; error rate 100%"
+    expect:
+      root_cause_key: bad_config_crashloop
+      required_terms: ["CHECKOUT_DB_URL", "exit code"]
+      min_tool_calls: 12
+
+  - id: oom-kill
+    title: Container OOMKilled by a worker memory setting above its limit
+    fault:
+      kind: oom-kill
+    alert:
+      name: CheckoutApiRestarting
+      severity: critical
+      summary: "checkout-api restarted 3 times in 10m; requests failing during restarts"
+    expect:
+      root_cause_key: oom_kill
+      required_terms: ["OOMKilled", "CHECKOUT_WORKER_MEMORY_MB"]
+      min_tool_calls: 12
+
+  - id: slow-dependency
+    title: Slow payments dependency, no restarts and no errors
+    fault:
+      kind: slow-dependency
+    alert:
+      name: CheckoutApiLatencyBudgetBurn
+      severity: warning
+      summary: "checkout-api p99 above 1.5s for 5m while error rate stays under 1%"
+    expect:
+      root_cause_key: slow_dependency
+      required_terms: ["payments-api", "extra_latency_ms"]
+      min_tool_calls: 12

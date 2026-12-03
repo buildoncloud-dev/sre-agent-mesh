@@ -1,0 +1,4 @@
+fastapi>=0.110,<1
+uvicorn>=0.27,<1
+httpx>=0.26,<1
+prometheus-client>=0.20,<1
