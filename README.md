@@ -331,30 +331,6 @@ incident, mean tool latency 159 ms.
 11. **Multi-cluster and SLOs.** Select the cluster and service from the alert labels, page on SLO burn rate
     instead of static thresholds, and attach the burn-rate curve to the incident.
 
-## Resume bullets
-
-Placeholders are filled from what the demo actually prints - do not quote numbers you have not observed.
-
-- Built a three-agent incident-response mesh (A2A delegation, MCP tool access, kind cluster) that diagnosed
-  injected Kubernetes faults end to end in **{{diagnosis_seconds}} s** using **{{tool_calls}}** read-only
-  tool calls per incident, replacing a manual triage loop.
-- Reached **{{rca_accuracy}}** root-cause accuracy across three fault classes - bad config causing
-  CrashLoopBackOff, OOMKill, and a slow dependency with zero restarts - with a reproducible eval harness
-  (`make eval`) that scores diagnosis against the injected ground truth.
-- Instrumented 100% of delegations and MCP tool calls into a JSONL audit log with per-call latency, tokens
-  and outcome (mean **{{mean_tool_latency_ms}} ms**, p95 **{{p95_tool_latency_ms}} ms**), enabling
-  per-incident cost and latency attribution.
-- Automated postmortem drafting: every alert now produces a timeline plus a blameless postmortem
-  (**{{postmortem_chars}}** characters) in which each claim cites a tool result, cutting alert-to-draft time
-  from tens of minutes to **{{diagnosis_seconds}} s** of agent runtime.
-
-Where each number comes from: `diagnosis_seconds` and `tool_calls` from the demo's `incident report` and
-`audit-derived metrics` blocks; `mean_tool_latency_ms`/`p95_tool_latency_ms` from the same block;
-`rca_accuracy` from the `make eval` header; `postmortem_chars` from the assertions block.
-
-Measured on the 2026-11-01 verification run (usable as-is, re-measure on your own machine): diagnosis 3.1 s,
-20 tool calls, mean tool latency 170 ms (p95 384 ms), root cause 3/3, postmortem 4295 characters.
-
 ## Limitations
 
 - Single-node kind, one replica per service, 4 rps synthetic load: this measures the diagnosis loop, not
